@@ -1,0 +1,2621 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Новогодний Дрифт 2D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Базовый сброс и запрет лишних прокруток и жестов на мобильных устройствах */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #09101f;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            color: #f8fafc;
+            touch-action: none;
+        }
+
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+
+        /* Панели в тёмно-синей аркадной стилистике */
+        .arcade-panel {
+            background: rgba(14, 26, 48, 0.9);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(86, 207, 225, 0.28);
+            box-shadow: 0 12px 30px rgba(4, 9, 20, 0.62);
+            border-radius: 16px;
+        }
+
+        /* Верхний HUD во время заезда */
+        #top-hud {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 20;
+            padding: 10px 12px;
+            display: none;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        #top-hud.visible {
+            display: flex;
+        }
+
+        .hud-stats-card {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 13px;
+            pointer-events: auto;
+        }
+
+        .hud-stat {
+            display: flex;
+            flex-direction: column;
+            min-width: 42px;
+        }
+
+        .hud-label {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        .hud-value {
+            font-size: 15px;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.15;
+            color: #f8fafc;
+        }
+
+        .hud-divider {
+            width: 1px;
+            height: 26px;
+            background: rgba(86, 207, 225, 0.22);
+        }
+
+        .hud-right-col {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 6px;
+            pointer-events: auto;
+        }
+
+        .hud-speed-pill {
+            display: flex;
+            align-items: baseline;
+            gap: 4px;
+            padding: 6px 11px;
+            border-radius: 14px;
+        }
+
+        .hud-speed-val {
+            font-size: 16px;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            color: #56cfe1;
+            line-height: 1;
+        }
+
+        .hud-speed-unit {
+            font-size: 10px;
+            font-weight: 800;
+            color: #93c5fd;
+            text-transform: uppercase;
+        }
+
+        .arcade-btn {
+            border: 1px solid rgba(86, 207, 225, 0.34);
+            border-radius: 14px;
+            padding: 8px 12px;
+            min-height: 38px;
+            background: rgba(22, 40, 71, 0.94);
+            color: #f8fafc;
+            font-size: 12px;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: transform 0.09s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .arcade-btn:active {
+            transform: scale(0.95);
+        }
+
+        .arcade-btn.btn-menu-exit {
+            background: rgba(159, 18, 57, 0.52);
+            border-color: rgba(255, 77, 109, 0.75);
+            color: #ffe4e6;
+            padding: 7px 12px;
+            min-height: 34px;
+            font-size: 11.5px;
+        }
+
+        /* Баннер круга и старта */
+        #race-banner {
+            position: fixed;
+            top: 88px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-10px);
+            z-index: 22;
+            padding: 8px 18px;
+            border-radius: 999px;
+            background: rgba(9, 16, 31, 0.92);
+            border: 1px solid rgba(255, 209, 102, 0.7);
+            color: #ffd166;
+            font-size: 13.5px;
+            font-weight: 900;
+            letter-spacing: 0.03em;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.22s ease, transform 0.22s ease;
+            white-space: nowrap;
+            box-shadow: 0 10px 24px rgba(4, 9, 20, 0.55);
+        }
+
+        #race-banner.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        /* Меню поверх живого фонового заезда */
+        #start-menu {
+            position: fixed;
+            inset: 0;
+            z-index: 30;
+            background: rgba(9, 16, 31, 0.32);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 12px 10px;
+            overflow-y: auto;
+            gap: 8px;
+        }
+
+        #start-menu.hidden {
+            display: none;
+        }
+
+        .menu-card {
+            width: 100%;
+            max-width: 448px;
+            margin: auto 0;
+            border-radius: 24px;
+            padding: 15px 14px;
+            background: rgba(9, 16, 31, 0.88);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(86, 207, 225, 0.28);
+            box-shadow: 0 22px 54px rgba(3, 7, 18, 0.74);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .menu-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .menu-title {
+            font-size: 20px;
+            font-weight: 900;
+            line-height: 1.12;
+            color: #f8fafc;
+        }
+
+        .menu-title span {
+            color: #ffd166;
+        }
+
+        .menu-preview-sub {
+            margin-top: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #93c5fd;
+        }
+
+        .section-label {
+            font-size: 10.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #94a3b8;
+            margin-bottom: 5px;
+        }
+
+        .theme-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .tab-btn {
+            border-radius: 15px;
+            border: 1px solid rgba(86, 207, 225, 0.22);
+            background: rgba(14, 26, 48, 0.84);
+            color: #cbd5e1;
+            padding: 8px 10px;
+            font-size: 12px;
+            font-weight: 800;
+            cursor: pointer;
+            text-align: left;
+            transition: transform 0.09s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+
+        .tab-btn:active {
+            transform: scale(0.97);
+        }
+
+        .tab-btn.active {
+            background: rgba(22, 40, 71, 0.98);
+            border-color: #ffd166;
+            color: #ffffff;
+            box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.35);
+        }
+
+        .music-box {
+            border-radius: 16px;
+            padding: 10px;
+            background: rgba(14, 26, 48, 0.88);
+            border: 1px solid rgba(86, 207, 225, 0.24);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .preset-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+        }
+
+        .preset-btn {
+            border-radius: 13px;
+            border: 1px solid rgba(86, 207, 225, 0.22);
+            background: rgba(9, 16, 31, 0.82);
+            color: #cbd5e1;
+            padding: 8px 9px;
+            cursor: pointer;
+            text-align: left;
+            transition: transform 0.09s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+        }
+
+        .preset-btn:active {
+            transform: scale(0.97);
+        }
+
+        .preset-btn.active {
+            background: rgba(22, 40, 71, 0.98);
+            border-color: #56cfe1;
+            color: #ffffff;
+            box-shadow: 0 0 0 1px rgba(86, 207, 225, 0.35);
+        }
+
+        .preset-title {
+            display: block;
+            font-size: 10.5px;
+            font-weight: 900;
+            line-height: 1.22;
+        }
+
+        .preset-sub {
+            display: block;
+            margin-top: 2px;
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #56cfe1;
+        }
+
+        .custom-song-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 5px;
+            border-top: 1px solid rgba(86, 207, 225, 0.14);
+        }
+
+        .song-now-title {
+            font-size: 11px;
+            font-weight: 800;
+            color: #f8fafc;
+            line-height: 1.25;
+        }
+
+        .song-now-sub {
+            margin-top: 2px;
+            font-size: 10px;
+            font-weight: 600;
+            color: #93c5fd;
+            line-height: 1.25;
+        }
+
+        .custom-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        .pick-song-btn {
+            border: 1px solid rgba(255, 209, 102, 0.55);
+            border-radius: 11px;
+            padding: 7px 10px;
+            background: rgba(22, 40, 71, 0.92);
+            color: #ffd166;
+            font-size: 10.5px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .pick-song-btn:active {
+            transform: scale(0.96);
+        }
+
+        .reset-presets-btn {
+            border: 1px solid rgba(255, 77, 109, 0.55);
+            border-radius: 11px;
+            padding: 7px 9px;
+            background: rgba(159, 18, 57, 0.45);
+            color: #ffe4e6;
+            font-size: 10px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .reset-presets-btn[hidden] {
+            display: none;
+        }
+
+        .mode-tabs {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .mode-card-btn {
+            border-radius: 15px;
+            border: 1px solid rgba(86, 207, 225, 0.22);
+            background: rgba(14, 26, 48, 0.85);
+            color: #e2e8f0;
+            padding: 8px 11px;
+            text-align: left;
+            cursor: pointer;
+            transition: transform 0.09s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .mode-card-btn:active {
+            transform: scale(0.98);
+        }
+
+        .mode-card-btn.active {
+            background: rgba(22, 40, 71, 0.98);
+            border-color: #ffd166;
+            box-shadow: 0 0 0 1px rgba(255, 209, 102, 0.35);
+        }
+
+        .mode-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12.5px;
+            font-weight: 900;
+        }
+
+        .mode-badge {
+            font-size: 10px;
+            font-weight: 800;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(86, 207, 225, 0.16);
+            color: #56cfe1;
+            white-space: nowrap;
+        }
+
+        .mode-desc {
+            margin-top: 2px;
+            font-size: 10.5px;
+            color: #cbd5e1;
+            line-height: 1.28;
+        }
+
+        .start-race-btn {
+            width: 100%;
+            border: none;
+            border-radius: 17px;
+            padding: 12px 16px;
+            background: linear-gradient(135deg, #ffd166 0%, #f59e0b 100%);
+            color: #09101f;
+            font-size: 14.5px;
+            font-weight: 900;
+            letter-spacing: 0.02em;
+            cursor: pointer;
+            box-shadow: 0 12px 26px rgba(245, 158, 11, 0.32);
+            transition: transform 0.09s ease;
+        }
+
+        .start-race-btn:active {
+            transform: scale(0.98);
+        }
+
+        .creator-footer {
+            width: 100%;
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: rgba(226, 232, 240, 0.78);
+            padding: 2px 6px;
+            pointer-events: none;
+        }
+
+        /* Экранные кнопки: влево, вправо и тормоз над правой стрелкой */
+        #touch-controls {
+            position: fixed;
+            inset: 0;
+            z-index: 21;
+            display: none;
+            pointer-events: none;
+        }
+
+        #touch-controls.visible {
+            display: block;
+        }
+
+        .steer-btn {
+            position: fixed;
+            bottom: 18px;
+            width: 78px;
+            height: 78px;
+            border-radius: 22px;
+            border: 2px solid rgba(86, 207, 225, 0.4);
+            background: rgba(14, 26, 48, 0.88);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #f8fafc;
+            font-size: 30px;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            touch-action: none;
+            box-shadow: 0 10px 24px rgba(4, 9, 20, 0.55);
+            transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+        }
+
+        #ctrl-left {
+            left: 16px;
+        }
+
+        #ctrl-right {
+            right: 16px;
+        }
+
+        .steer-btn.pressed {
+            transform: scale(0.93);
+            background: rgba(86, 207, 225, 0.95);
+            border-color: #ffd166;
+            color: #09101f;
+        }
+
+        #ctrl-brake {
+            position: fixed;
+            right: 16px;
+            bottom: 108px;
+            width: 78px;
+            height: 54px;
+            border-radius: 16px;
+            border: 2px solid rgba(255, 77, 109, 0.72);
+            background: rgba(159, 18, 57, 0.9);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #ffffff;
+            font-size: 11.5px;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            touch-action: none;
+            box-shadow: 0 8px 20px rgba(4, 9, 20, 0.5);
+            transition: transform 0.08s ease, background 0.1s ease;
+        }
+
+        #ctrl-brake.pressed {
+            transform: scale(0.94);
+            background: rgba(255, 77, 109, 0.98);
+            border-color: #ffe4e6;
+        }
+
+        /* Модальные окна подтверждения сдачи и финиша */
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 40;
+            background: rgba(4, 9, 20, 0.72);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-box {
+            width: 100%;
+            max-width: 340px;
+            border-radius: 22px;
+            padding: 20px 18px;
+            background: rgba(14, 26, 48, 0.98);
+            border: 1px solid rgba(86, 207, 225, 0.34);
+            box-shadow: 0 22px 54px rgba(3, 7, 18, 0.78);
+            text-align: center;
+        }
+
+        .modal-heading {
+            font-size: 20px;
+            font-weight: 900;
+            margin-bottom: 8px;
+            color: #f8fafc;
+        }
+
+        .modal-copy {
+            font-size: 13px;
+            color: #cbd5e1;
+            line-height: 1.4;
+            margin-bottom: 16px;
+        }
+
+        .modal-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .modal-btn {
+            padding: 12px 10px;
+            border-radius: 14px;
+            border: none;
+            font-size: 13px;
+            font-weight: 900;
+            cursor: pointer;
+        }
+
+        .btn-yes {
+            background: #ff4d6d;
+            color: #ffffff;
+        }
+
+        .btn-no {
+            background: #22c55e;
+            color: #06130a;
+        }
+
+        #error-banner {
+            position: fixed;
+            inset: 14px;
+            z-index: 99;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            border-radius: 20px;
+            background: rgba(127, 29, 29, 0.95);
+            border: 2px solid #fca5a5;
+        }
+
+        #error-banner.open {
+            display: flex;
+        }
+    </style>
+</head>
+<body>
+    <!-- Основной игровой холст -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Верхний HUD во время заезда -->
+    <header id="top-hud">
+        <div class="hud-stats-card arcade-panel">
+            <div class="hud-stat">
+                <span class="hud-label" style="color:#ffd166;">Место</span>
+                <span id="hud-pos" class="hud-value">1/6</span>
+            </div>
+            <div class="hud-divider"></div>
+            <div class="hud-stat">
+                <span class="hud-label" style="color:#56cfe1;">Круг</span>
+                <span id="hud-lap" class="hud-value">1/2</span>
+            </div>
+            <div class="hud-divider"></div>
+            <div class="hud-stat">
+                <span class="hud-label" style="color:#4ade80;">Время</span>
+                <span id="hud-time" class="hud-value">00:00.0</span>
+            </div>
+            <div class="hud-divider"></div>
+            <div class="hud-stat">
+                <span class="hud-label" style="color:#f472b6;">Дрифт</span>
+                <span id="hud-drift" class="hud-value">0</span>
+            </div>
+        </div>
+
+        <div class="hud-right-col">
+            <div class="hud-speed-pill arcade-panel">
+                <span id="hud-speed" class="hud-speed-val">0</span>
+                <span class="hud-speed-unit">км/ч</span>
+            </div>
+            <button id="hud-menu-btn" class="arcade-btn btn-menu-exit" type="button">МЕНЮ</button>
+            <button id="hud-song-btn" class="arcade-btn" type="button">ЗВУК: ВКЛ</button>
+        </div>
+    </header>
+
+    <!-- Уведомление о смене круга или начале заезда -->
+    <div id="race-banner">КРУГ 2 / 2</div>
+
+    <!-- Сенсорные/мышиные кнопки управления -->
+    <div id="touch-controls">
+        <button id="ctrl-brake" type="button" aria-label="Тормоз и дрифт">ТОРМОЗ</button>
+        <button id="ctrl-left" class="steer-btn" type="button" aria-label="Поворот влево">◀</button>
+        <button id="ctrl-right" class="steer-btn" type="button" aria-label="Поворот вправо">▶</button>
+    </div>
+
+    <!-- Меню поверх живого фонового заезда -->
+    <section id="start-menu">
+        <div class="menu-card">
+            <div class="menu-header">
+                <div>
+                    <h1 class="menu-title">Новогодний <span>Дрифт 2D</span></h1>
+                    <p id="menu-live-preview" class="menu-preview-sub">Зимний Овал • Старт 1/6 • Новогодняя</p>
+                </div>
+                <button id="menu-song-btn" class="arcade-btn" type="button">ЗВУК: ВКЛ</button>
+            </div>
+
+            <div>
+                <div class="section-label">Оформление</div>
+                <div id="theme-tabs" class="theme-tabs" role="tablist">
+                    <button id="tab-theme-newyear" class="tab-btn active" type="button" data-theme="newyear" aria-pressed="true">
+                        Новогодняя
+                    </button>
+                    <button id="tab-theme-normal" class="tab-btn" type="button" data-theme="normal" aria-pressed="false">
+                        Обычная
+                    </button>
+                </div>
+            </div>
+
+            <div class="music-box">
+                <div class="section-label" style="margin-bottom:0;">Предустановленные треки</div>
+                <div id="preset-tabs" class="preset-grid" role="group" aria-label="Предустановленные треки">
+                    <button id="preset-internet-love" class="preset-btn active" type="button" data-preset="internet_love">
+                        <span class="preset-title">IVOXYGEN — Internet Love</span>
+                        <span class="preset-sub">./internet_love.mp3</span>
+                    </button>
+                    <button id="preset-sold-out" class="preset-btn" type="button" data-preset="sold_out">
+                        <span class="preset-title">FRIENDLY THUG 52 NGG ft. KIZARU — Sold Out</span>
+                        <span class="preset-sub">./sold_out.mp3</span>
+                    </button>
+                </div>
+
+                <div class="custom-song-row">
+                    <div>
+                        <div id="song-status-title" class="song-now-title">IVOXYGEN — Internet Love</div>
+                        <div id="song-status-sub" class="song-now-sub">Без 8-bit • Рёв мотора по RPM</div>
+                    </div>
+                    <div class="custom-actions">
+                        <button id="reset-presets-btn" class="reset-presets-btn" type="button" hidden>К пресетам</button>
+                        <button id="pick-custom-song-btn" class="pick-song-btn" type="button">Выбрать песню</button>
+                    </div>
+                    <input id="custom-song-input" type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" style="display:none;">
+                </div>
+            </div>
+
+            <div>
+                <div class="section-label">Режим и трасса (2 круга, 5 ботов)</div>
+                <div id="mode-tabs" class="mode-tabs" role="tablist">
+                    <button id="tab-mode-easy" class="mode-card-btn active" type="button" data-mode="easy" aria-pressed="true">
+                        <div class="mode-head">
+                            <span>Соплячок</span>
+                            <span class="mode-badge">Старт 1/6 • Овал</span>
+                        </div>
+                        <div class="mode-desc">Плавный овал, высокий держак, спокойные боты.</div>
+                    </button>
+
+                    <button id="tab-mode-medium" class="mode-card-btn" type="button" data-mode="medium" aria-pressed="false">
+                        <div class="mode-head">
+                            <span>Пацанчик</span>
+                            <span class="mode-badge">Старт 3/6 • Серпантин</span>
+                        </div>
+                        <div class="mode-desc">Умеренный дуговой занос и сбалансированные соперники.</div>
+                    </button>
+
+                    <button id="tab-mode-hard" class="mode-card-btn" type="button" data-mode="hard" aria-pressed="false">
+                        <div class="mode-head">
+                            <span>МУЖИЧАРА!</span>
+                            <span class="mode-badge">Старт 6/6 • Шпильки</span>
+                        </div>
+                        <div class="mode-desc">Крутые шпильки, глубокий дрифт, быстрые боты и старт 6/6.</div>
+                    </button>
+                </div>
+            </div>
+
+            <button id="start-race-btn" class="start-race-btn" type="button">Погнали в заезд!</button>
+        </div>
+
+        <footer class="creator-footer">by:qurpbaee</footer>
+    </section>
+
+    <!-- Модальное окно подтверждения сдачи -->
+    <div id="quit-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div class="modal-heading">Уверен сдаваться?</div>
+            <div class="modal-copy">Текущий заезд завершится, и ты вернёшься в главное меню.</div>
+            <div class="modal-actions">
+                <button id="confirm-quit-btn" class="modal-btn btn-yes" type="button">Да</button>
+                <button id="cancel-quit-btn" class="modal-btn btn-no" type="button">Нет</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно финиша -->
+    <div id="finish-modal" class="modal-backdrop" role="dialog" aria-modal="true">
+        <div class="modal-box">
+            <div id="finish-title" class="modal-heading">Финиш!</div>
+            <div id="finish-summary" class="modal-copy">Место: 1/6 • Время: 00:00.0</div>
+            <div style="font-size:12px; color:#56cfe1;">Возврат в меню...</div>
+        </div>
+    </div>
+
+    <!-- Баннер безопасного перехвата ошибок -->
+    <div id="error-banner">
+        <h2 style="font-size:18px; font-weight:900; margin-bottom:8px;">Ошибка выполнения</h2>
+        <p id="error-text" style="font-size:13px; color:#fecaca; max-width:420px;"></p>
+    </div>
+
+    <script>
+        window.addEventListener('error', function (ev) {
+            try {
+                var el = document.getElementById('error-banner');
+                var txt = document.getElementById('error-text');
+                if (el && txt) {
+                    txt.textContent = (ev && ev.message) ? ev.message : 'Непредвиденная ошибка';
+                    el.classList.add('open');
+                }
+            } catch (_) {}
+        });
+
+        (function () {
+            'use strict';
+
+            function reportError(err) {
+                try {
+                    var el = document.getElementById('error-banner');
+                    var txt = document.getElementById('error-text');
+                    if (el && txt) {
+                        txt.textContent = err && err.message ? err.message : String(err);
+                        el.classList.add('open');
+                    }
+                } catch (_) {}
+            }
+
+            // =================================================================
+            // 1. ХРАНИЛИЩЕ СВОЕГО ТРЕКА В INDEXEDDB
+            // =================================================================
+            var DB_NAME = 'NewYearDriftAudioDB';
+            var DB_STORE = 'tracks';
+            var TRACK_KEY = 'custom_song';
+
+            function openAudioDb(cb) {
+                try {
+                    if (!window.indexedDB) {
+                        cb(null);
+                        return;
+                    }
+                    var req = window.indexedDB.open(DB_NAME, 1);
+                    req.onupgradeneeded = function (ev) {
+                        try {
+                            var db = ev.target.result;
+                            if (!db.objectStoreNames.contains(DB_STORE)) {
+                                db.createObjectStore(DB_STORE);
+                            }
+                        } catch (_) {}
+                    };
+                    req.onsuccess = function (ev) {
+                        cb(ev.target.result || null);
+                    };
+                    req.onerror = function () {
+                        cb(null);
+                    };
+                } catch (_) {
+                    cb(null);
+                }
+            }
+
+            function saveTrackToDb(title, blob) {
+                openAudioDb(function (db) {
+                    if (!db || !blob) return;
+                    try {
+                        var tx = db.transaction(DB_STORE, 'readwrite');
+                        tx.objectStore(DB_STORE).put({ title: title, blob: blob }, TRACK_KEY);
+                    } catch (_) {}
+                });
+            }
+
+            function loadTrackFromDb(cb) {
+                openAudioDb(function (db) {
+                    if (!db) {
+                        cb(null);
+                        return;
+                    }
+                    try {
+                        var tx = db.transaction(DB_STORE, 'readonly');
+                        var getReq = tx.objectStore(DB_STORE).get(TRACK_KEY);
+                        getReq.onsuccess = function () {
+                            cb(getReq.result || null);
+                        };
+                        getReq.onerror = function () {
+                            cb(null);
+                        };
+                    } catch (_) {
+                        cb(null);
+                    }
+                });
+            }
+
+            function deleteTrackFromDb() {
+                openAudioDb(function (db) {
+                    if (!db) return;
+                    try {
+                        var tx = db.transaction(DB_STORE, 'readwrite');
+                        tx.objectStore(DB_STORE).delete(TRACK_KEY);
+                    } catch (_) {}
+                });
+            }
+
+            // =================================================================
+            // 2. АУДИОДВИЖОК: РЁВ МОТОРА ПО RPM + ПРЕСЕТЫ + СВОЯ ПЕСНЯ
+            // =================================================================
+            var PRESET_TRACKS = {
+                internet_love: {
+                    key: 'internet_love',
+                    title: 'IVOXYGEN — Internet Love',
+                    src: './internet_love.mp3'
+                },
+                sold_out: {
+                    key: 'sold_out',
+                    title: 'FRIENDLY THUG 52 NGG ft. KIZARU — Sold Out',
+                    src: './sold_out.mp3'
+                }
+            };
+
+            function RacingAudioEngine(onUpdate) {
+                this.onUpdate = onUpdate || function () {};
+                this.ctx = null;
+                this.enabled = true;
+                this.theme = 'newyear';
+                this.preset = 'internet_love';
+                this.inRace = false;
+
+                this.masterGain = null;
+                this.engineOscA = null;
+                this.engineOscB = null;
+                this.engineFilter = null;
+                this.engineGain = null;
+                this.exhaustGain = null;
+                this.skidGain = null;
+                this.skidFilter = null;
+
+                // Локальный аудиоэлемент пресета (./internet_love.mp3 или ./sold_out.mp3)
+                this.presetAudio = null;
+                this.presetFileReady = false;
+                this.presetFileFailed = false;
+
+                // Пользовательский трек (при активности глушит встроенные/пресетные звуки)
+                this.customAudio = null;
+                this.customUrl = '';
+                this.customTitle = '';
+                this.hasCustom = false;
+            }
+
+            RacingAudioEngine.prototype._preparePresetAudio = function () {
+                var cfg = PRESET_TRACKS[this.preset] || PRESET_TRACKS.internet_love;
+                this.presetFileReady = false;
+                this.presetFileFailed = false;
+
+                try {
+                    if (!this.presetAudio) {
+                        var el = new Audio();
+                        el.loop = true;
+                        el.preload = 'none';
+                        var self = this;
+
+                        el.addEventListener('canplay', function () {
+                            if (self.presetAudio !== el) return;
+                            self.presetFileReady = true;
+                            self.presetFileFailed = false;
+                            self._syncAudioRouting();
+                            self.notify();
+                        });
+
+                        el.addEventListener('error', function () {
+                            if (self.presetAudio !== el) return;
+                            self.presetFileReady = false;
+                            self.presetFileFailed = true;
+                            self._syncAudioRouting();
+                            self.notify();
+                        });
+
+                        this.presetAudio = el;
+                    }
+
+                    this.presetAudio.src = cfg.src;
+                } catch (_) {
+                    this.presetFileFailed = true;
+                }
+            };
+
+            RacingAudioEngine.prototype.setPreset = function (presetKey) {
+                this.preset = presetKey === 'sold_out' ? 'sold_out' : 'internet_love';
+                this._preparePresetAudio();
+                if (this.enabled && !this.hasCustom && this.presetAudio) {
+                    try {
+                        this.presetAudio.load();
+                    } catch (_) {}
+                }
+                this._syncAudioRouting();
+                this.notify();
+            };
+
+            RacingAudioEngine.prototype.setTheme = function (themeKey) {
+                this.theme = themeKey === 'normal' ? 'normal' : 'newyear';
+                if (this.ctx && this.skidFilter) {
+                    try {
+                        this.skidFilter.type = this.theme === 'newyear' ? 'bandpass' : 'lowpass';
+                        this.skidFilter.frequency.setTargetAtTime(
+                            this.theme === 'newyear' ? 1950 : 920,
+                            this.ctx.currentTime,
+                            0.05
+                        );
+                    } catch (_) {}
+                }
+                this.notify();
+            };
+
+            RacingAudioEngine.prototype.setEnabled = function (flag) {
+                this.enabled = Boolean(flag);
+                if (!this.enabled) {
+                    if (this.customAudio && !this.customAudio.paused) {
+                        try { this.customAudio.pause(); } catch (_) {}
+                    }
+                    if (this.presetAudio && !this.presetAudio.paused) {
+                        try { this.presetAudio.pause(); } catch (_) {}
+                    }
+                    if (this.ctx) {
+                        try {
+                            var now = this.ctx.currentTime;
+                            if (this.engineGain) this.engineGain.gain.setTargetAtTime(0.0001, now, 0.04);
+                            if (this.exhaustGain) this.exhaustGain.gain.setTargetAtTime(0.0001, now, 0.04);
+                            if (this.skidGain) this.skidGain.gain.setTargetAtTime(0.0001, now, 0.04);
+                        } catch (_) {}
+                    }
+                    this._syncAudioRouting();
+                    this.notify();
+                } else {
+                    this.unlock();
+                }
+            };
+
+            RacingAudioEngine.prototype.setInRace = function (flag) {
+                this.inRace = Boolean(flag);
+                if (!this.inRace && this.ctx) {
+                    try {
+                        var now = this.ctx.currentTime;
+                        if (this.engineGain) this.engineGain.gain.setTargetAtTime(0.0001, now, 0.08);
+                        if (this.exhaustGain) this.exhaustGain.gain.setTargetAtTime(0.0001, now, 0.08);
+                        if (this.skidGain) this.skidGain.gain.setTargetAtTime(0.0001, now, 0.08);
+                    } catch (_) {}
+                }
+            };
+
+            RacingAudioEngine.prototype.applyAudioBlob = function (title, blob, persistInDb) {
+                if (!blob) return;
+                try {
+                    if (this.customAudio) {
+                        try { this.customAudio.pause(); } catch (_) {}
+                    }
+                    if (this.presetAudio && !this.presetAudio.paused) {
+                        try { this.presetAudio.pause(); } catch (_) {}
+                    }
+                    if (this.customUrl && window.URL && window.URL.revokeObjectURL) {
+                        try { window.URL.revokeObjectURL(this.customUrl); } catch (_) {}
+                    }
+
+                    var url = (window.URL && window.URL.createObjectURL) ? window.URL.createObjectURL(blob) : '';
+                    if (!url) return;
+
+                    var el = new Audio();
+                    el.loop = true;
+                    el.preload = 'auto';
+                    el.src = url;
+
+                    this.customAudio = el;
+                    this.customUrl = url;
+                    this.customTitle = title || 'Свой трек';
+                    this.hasCustom = true;
+
+                    if (persistInDb) {
+                        saveTrackToDb(this.customTitle, blob);
+                    }
+
+                    var self = this;
+                    el.addEventListener('canplay', function () {
+                        self._syncAudioRouting();
+                        self.notify();
+                    });
+
+                    el.addEventListener('error', function () {
+                        self.hasCustom = false;
+                        self._syncAudioRouting();
+                        self.notify();
+                    });
+
+                    try { el.load(); } catch (_) {}
+                    this._syncAudioRouting();
+                    this.notify();
+                } catch (_) {
+                    this.notify();
+                }
+            };
+
+            RacingAudioEngine.prototype.loadCustomFile = function (file) {
+                if (!file) return;
+                this.unlock();
+                var cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+                this.applyAudioBlob(cleanTitle, file, true);
+            };
+
+            RacingAudioEngine.prototype.restoreSavedTrack = function () {
+                var self = this;
+                loadTrackFromDb(function (record) {
+                    if (record && record.blob) {
+                        self.applyAudioBlob(record.title || 'Сохранённый трек', record.blob, false);
+                    }
+                });
+            };
+
+            RacingAudioEngine.prototype.clearCustomFile = function () {
+                try {
+                    if (this.customAudio) {
+                        try { this.customAudio.pause(); } catch (_) {}
+                        this.customAudio.src = '';
+                    }
+                    if (this.customUrl && window.URL && window.URL.revokeObjectURL) {
+                        try { window.URL.revokeObjectURL(this.customUrl); } catch (_) {}
+                    }
+                } catch (_) {}
+                deleteTrackFromDb();
+                this.customAudio = null;
+                this.customUrl = '';
+                this.customTitle = '';
+                this.hasCustom = false;
+                this._preparePresetAudio();
+                this._syncAudioRouting();
+                this.notify();
+            };
+
+            RacingAudioEngine.prototype.getInfo = function () {
+                var cfg = PRESET_TRACKS[this.preset] || PRESET_TRACKS.internet_love;
+                if (this.hasCustom && this.customAudio) {
+                    return {
+                        title: (this.customTitle || 'Свой трек') + ' (Своя песня)',
+                        sub: this.enabled
+                            ? 'Пресеты приглушены • Рёв мотора по RPM'
+                            : 'Звук выключен',
+                        hasCustom: true,
+                        preset: this.preset
+                    };
+                }
+                if (this.presetFileReady && !this.presetFileFailed) {
+                    return {
+                        title: cfg.title,
+                        sub: this.enabled
+                            ? 'Играет ' + cfg.src + ' • Рёв мотора по RPM'
+                            : 'Звук выключен',
+                        hasCustom: false,
+                        preset: this.preset
+                    };
+                }
+                return {
+                    title: cfg.title,
+                    sub: this.enabled
+                        ? 'Без 8-bit • Рёв мотора по RPM'
+                        : 'Звук выключен',
+                    hasCustom: false,
+                    preset: this.preset
+                };
+            };
+
+            RacingAudioEngine.prototype.notify = function () {
+                try {
+                    this.onUpdate(this.getInfo());
+                } catch (_) {}
+            };
+
+            RacingAudioEngine.prototype.unlock = function () {
+                try {
+                    if (!this.ctx) {
+                        var Ctx = window.AudioContext || window.webkitAudioContext;
+                        if (Ctx) {
+                            this.ctx = new Ctx();
+                            this.masterGain = this.ctx.createGain();
+                            this.masterGain.gain.value = 1.0;
+                            this.masterGain.connect(this.ctx.destination);
+                            this._initEngineSound();
+                        }
+                    }
+
+                    if (!this.presetAudio) {
+                        this._preparePresetAudio();
+                    }
+
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        var self = this;
+                        var p = this.ctx.resume();
+                        if (p && p.catch) p.catch(function () {});
+                        setTimeout(function () { self._syncAudioRouting(); }, 60);
+                    }
+
+                    this._syncAudioRouting();
+                    this.notify();
+                } catch (_) {}
+            };
+
+            RacingAudioEngine.prototype._initEngineSound = function () {
+                if (!this.ctx || !this.masterGain) return;
+                try {
+                    this.engineOscA = this.ctx.createOscillator();
+                    this.engineOscA.type = 'sawtooth';
+                    this.engineOscA.frequency.value = 52;
+
+                    this.engineOscB = this.ctx.createOscillator();
+                    this.engineOscB.type = 'triangle';
+                    this.engineOscB.frequency.value = 104;
+
+                    var oscBMix = this.ctx.createGain();
+                    oscBMix.gain.value = 0.52;
+
+                    this.engineFilter = this.ctx.createBiquadFilter();
+                    this.engineFilter.type = 'lowpass';
+                    this.engineFilter.frequency.value = 240;
+                    this.engineFilter.Q.value = 2.5;
+
+                    this.engineGain = this.ctx.createGain();
+                    this.engineGain.gain.value = 0.0001;
+
+                    this.engineOscA.connect(this.engineFilter);
+                    this.engineOscB.connect(oscBMix);
+                    oscBMix.connect(this.engineFilter);
+                    this.engineFilter.connect(this.engineGain);
+                    this.engineGain.connect(this.masterGain);
+
+                    this.engineOscA.start();
+                    this.engineOscB.start();
+
+                    var sr = this.ctx.sampleRate;
+                    var bufLen = Math.max(1, Math.floor(sr * 1.0));
+                    var noiseBuf = this.ctx.createBuffer(1, bufLen, sr);
+                    var ch = noiseBuf.getChannelData(0);
+                    for (var i = 0; i < bufLen; i++) {
+                        ch[i] = Math.random() * 2 - 1;
+                    }
+
+                    var exSrc = this.ctx.createBufferSource();
+                    exSrc.buffer = noiseBuf;
+                    exSrc.loop = true;
+
+                    var exFilter = this.ctx.createBiquadFilter();
+                    exFilter.type = 'bandpass';
+                    exFilter.frequency.value = 140;
+                    exFilter.Q.value = 1.1;
+
+                    this.exhaustGain = this.ctx.createGain();
+                    this.exhaustGain.gain.value = 0.0001;
+
+                    exSrc.connect(exFilter);
+                    exFilter.connect(this.exhaustGain);
+                    this.exhaustGain.connect(this.masterGain);
+                    exSrc.start();
+
+                    var skSrc = this.ctx.createBufferSource();
+                    skSrc.buffer = noiseBuf;
+                    skSrc.loop = true;
+
+                    this.skidFilter = this.ctx.createBiquadFilter();
+                    this.skidFilter.type = this.theme === 'newyear' ? 'bandpass' : 'lowpass';
+                    this.skidFilter.frequency.value = this.theme === 'newyear' ? 1950 : 920;
+                    this.skidFilter.Q.value = 1.3;
+
+                    this.skidGain = this.ctx.createGain();
+                    this.skidGain.gain.value = 0.0001;
+
+                    skSrc.connect(this.skidFilter);
+                    this.skidFilter.connect(this.skidGain);
+                    this.skidGain.connect(this.masterGain);
+                    skSrc.start();
+                } catch (_) {}
+            };
+
+            RacingAudioEngine.prototype._syncAudioRouting = function () {
+                var customReady = Boolean(this.hasCustom && this.customAudio);
+                var playCustom = Boolean(this.enabled && customReady);
+                var playPresetFile = Boolean(this.enabled && !customReady && this.presetFileReady && !this.presetFileFailed && this.presetAudio);
+
+                if (this.customAudio) {
+                    if (playCustom) {
+                        try {
+                            var cp = this.customAudio.play();
+                            if (cp && cp.catch) cp.catch(function () {});
+                        } catch (_) {}
+                    } else if (!this.customAudio.paused) {
+                        try { this.customAudio.pause(); } catch (_) {}
+                    }
+                }
+
+                if (this.presetAudio) {
+                    if (playPresetFile) {
+                        try {
+                            var pp = this.presetAudio.play();
+                            if (pp && pp.catch) pp.catch(function () {});
+                        } catch (_) {}
+                    } else if (!this.presetAudio.paused) {
+                        try { this.presetAudio.pause(); } catch (_) {}
+                    }
+                }
+            };
+
+            RacingAudioEngine.prototype.updateEngineTelemetry = function (speedRatio, isDrifting, isBraking) {
+                if (!this.ctx || !this.enabled || !this.inRace || this.ctx.state !== 'running') return;
+                try {
+                    var now = this.ctx.currentTime;
+                    var sr = Math.max(0, Math.min(1.25, speedRatio));
+                    var gearSpan = 0.28;
+                    var gearPhase = (sr % gearSpan) / gearSpan;
+                    var rpmNorm = Math.min(1.15, sr * 0.65 + gearPhase * 0.45 + (isDrifting ? 0.24 : 0));
+
+                    var baseFreq = isBraking ? 45 : (49 + rpmNorm * 88);
+                    var cutoff = isBraking ? 180 : (215 + rpmNorm * 640 + (isDrifting ? 220 : 0));
+                    var roarGain = isBraking ? 0.038 : (0.052 + rpmNorm * 0.046 + (isDrifting ? 0.018 : 0));
+
+                    if (this.engineOscA && this.engineOscB && this.engineFilter && this.engineGain) {
+                        this.engineOscA.frequency.setTargetAtTime(baseFreq, now, 0.045);
+                        this.engineOscB.frequency.setTargetAtTime(baseFreq * 1.98, now, 0.045);
+                        this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.05);
+                        this.engineGain.gain.setTargetAtTime(roarGain, now, 0.05);
+                    }
+
+                    if (this.exhaustGain) {
+                        this.exhaustGain.gain.setTargetAtTime(0.016 + sr * 0.025, now, 0.06);
+                    }
+
+                    if (this.skidGain) {
+                        var skidTarget = (isDrifting && sr > 0.22) ? 0.046 : 0.0001;
+                        this.skidGain.gain.setTargetAtTime(skidTarget, now, 0.045);
+                    }
+                } catch (_) {}
+            };
+
+            RacingAudioEngine.prototype.playStartSignal = function () {
+                if (!this.ctx || !this.enabled || !this.masterGain || this.ctx.state !== 'running') return;
+                try {
+                    var now = this.ctx.currentTime;
+                    var notes = [440, 587.33, 659.25, 880];
+                    for (var i = 0; i < notes.length; i++) {
+                        var osc = this.ctx.createOscillator();
+                        var g = this.ctx.createGain();
+                        osc.type = 'triangle';
+                        var t0 = now + i * 0.075;
+                        osc.frequency.setValueAtTime(notes[i], t0);
+                        g.gain.setValueAtTime(0.001, t0);
+                        g.gain.exponentialRampToValueAtTime(0.07, t0 + 0.012);
+                        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.13);
+                        osc.connect(g);
+                        g.connect(this.masterGain);
+                        osc.start(t0);
+                        osc.stop(t0 + 0.14);
+                    }
+                } catch (_) {}
+            };
+
+            // =================================================================
+            // 3. ТРИ ТРАССЫ И ТРИ РЕЖИМА СЛОЖНОСТИ
+            // =================================================================
+            var TRACKS = {
+                easy: {
+                    name: 'Зимний Овал',
+                    roadWidth: 166,
+                    laps: 2,
+                    points: [
+                        { x: -640, y: -330 },
+                        { x: 0, y: -360 },
+                        { x: 640, y: -330 },
+                        { x: 860, y: 0 },
+                        { x: 640, y: 330 },
+                        { x: 0, y: 360 },
+                        { x: -640, y: 330 },
+                        { x: -860, y: 0 }
+                    ]
+                },
+                medium: {
+                    name: 'Серпантин Пацанчика',
+                    roadWidth: 146,
+                    laps: 2,
+                    points: [
+                        { x: -760, y: -360 },
+                        { x: -160, y: -420 },
+                        { x: 360, y: -230 },
+                        { x: 780, y: -360 },
+                        { x: 960, y: 60 },
+                        { x: 540, y: 360 },
+                        { x: 60, y: 200 },
+                        { x: -380, y: 430 },
+                        { x: -940, y: 180 }
+                    ]
+                },
+                hard: {
+                    name: 'Шпильки Мужичары',
+                    roadWidth: 130,
+                    laps: 2,
+                    points: [
+                        { x: -820, y: -420 },
+                        { x: -120, y: -460 },
+                        { x: 460, y: -180 },
+                        { x: 940, y: -440 },
+                        { x: 1060, y: 40 },
+                        { x: 560, y: 150 },
+                        { x: 880, y: 470 },
+                        { x: 180, y: 500 },
+                        { x: -120, y: 120 },
+                        { x: -580, y: 490 },
+                        { x: -1020, y: 140 }
+                    ]
+                }
+            };
+
+            var MODES = {
+                easy: {
+                    key: 'easy',
+                    label: 'Соплячок',
+                    startRank: 1,
+                    trackKey: 'easy',
+                    maxSpeed: 495,
+                    accel: 390,
+                    turnRate: 2.55,
+                    lateralGrip: 8.6,
+                    driftThreshold: 99,
+                    driftAllowBrake: false,
+                    botSpeedFactor: 0.78,
+                    botTurnFactor: 0.88,
+                    driftScoreMult: 0.6
+                },
+                medium: {
+                    key: 'medium',
+                    label: 'Пацанчик',
+                    startRank: 3,
+                    trackKey: 'medium',
+                    maxSpeed: 545,
+                    accel: 445,
+                    turnRate: 2.85,
+                    lateralGrip: 6.4,
+                    driftThreshold: 0.44,
+                    driftAllowBrake: true,
+                    botSpeedFactor: 0.85,
+                    botTurnFactor: 0.94,
+                    driftScoreMult: 1.0
+                },
+                hard: {
+                    key: 'hard',
+                    label: 'МУЖИЧАРА!',
+                    startRank: 6,
+                    trackKey: 'hard',
+                    maxSpeed: 625,
+                    accel: 540,
+                    turnRate: 3.35,
+                    lateralGrip: 4.9,
+                    driftThreshold: 0.22,
+                    driftAllowBrake: true,
+                    botSpeedFactor: 1.05,
+                    botTurnFactor: 1.05,
+                    driftScoreMult: 1.65
+                }
+            };
+
+            var BOT_THEMES = [
+                { name: 'БОТ-1', body: '#ef4444', stripe: '#fecdd3', pace: 0.95 },
+                { name: 'БОТ-2', body: '#3b82f6', stripe: '#bae6fd', pace: 0.98 },
+                { name: 'БОТ-3', body: '#10b981', stripe: '#d1fae5', pace: 1.00 },
+                { name: 'БОТ-4', body: '#a855f7', stripe: '#f3e8ff', pace: 1.02 },
+                { name: 'БОТ-5', body: '#f97316', stripe: '#ffedd5', pace: 1.04 }
+            ];
+
+            function buildSpline(rawPts, samplesPerSeg) {
+                var stepCount = samplesPerSeg || 26;
+                var pts = [];
+                var n = rawPts.length;
+                for (var i = 0; i < n; i++) {
+                    var p0 = rawPts[(i - 1 + n) % n];
+                    var p1 = rawPts[i];
+                    var p2 = rawPts[(i + 1) % n];
+                    var p3 = rawPts[(i + 2) % n];
+                    for (var s = 0; s < stepCount; s++) {
+                        var t = s / stepCount;
+                        var t2 = t * t;
+                        var t3 = t2 * t;
+                        var x = 0.5 * (
+                            (2 * p1.x) +
+                            (-p0.x + p2.x) * t +
+                            (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+                            (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3
+                        );
+                        var y = 0.5 * (
+                            (2 * p1.y) +
+                            (-p0.y + p2.y) * t +
+                            (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+                            (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3
+                        );
+                        pts.push({ x: x, y: y, tx: 1, ty: 0, nx: 0, ny: 1, curve: 0 });
+                    }
+                }
+                var total = pts.length;
+                for (var k = 0; k < total; k++) {
+                    var prev = pts[(k - 1 + total) % total];
+                    var next = pts[(k + 1) % total];
+                    var dx = next.x - prev.x;
+                    var dy = next.y - prev.y;
+                    var len = Math.hypot(dx, dy) || 1;
+                    pts[k].tx = dx / len;
+                    pts[k].ty = dy / len;
+                    pts[k].nx = -pts[k].ty;
+                    pts[k].ny = pts[k].tx;
+                }
+                for (var m = 0; m < total; m++) {
+                    var cPrev = pts[(m - 4 + total) % total];
+                    var cNext = pts[(m + 4) % total];
+                    var diff = Math.atan2(cNext.ty, cNext.tx) - Math.atan2(cPrev.ty, cPrev.tx);
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    pts[m].curve = diff;
+                }
+                return pts;
+            }
+
+            function findNearestSplinePt(spline, x, y) {
+                var bestIdx = 0;
+                var bestSq = Infinity;
+                for (var i = 0; i < spline.length; i++) {
+                    var dx = x - spline[i].x;
+                    var dy = y - spline[i].y;
+                    var d2 = dx * dx + dy * dy;
+                    if (d2 < bestSq) {
+                        bestSq = d2;
+                        bestIdx = i;
+                    }
+                }
+                return { index: bestIdx, dist: Math.sqrt(bestSq), pt: spline[bestIdx] };
+            }
+
+            function buildScenery(spline, halfRoad) {
+                var list = [];
+                for (var i = 0; i < 165; i++) {
+                    var sx = (Math.random() - 0.5) * 3900;
+                    var sy = (Math.random() - 0.5) * 3200;
+                    var near = findNearestSplinePt(spline, sx, sy);
+                    if (near.dist > halfRoad + 56) {
+                        list.push({
+                            x: sx,
+                            y: sy,
+                            kind: i % 3,
+                            scale: 0.85 + (i % 5) * 0.11,
+                            phase: i * 0.65,
+                            boxColor: ['#ef4444', '#3b82f6', '#f59e0b', '#10b981'][i % 4]
+                        });
+                    }
+                }
+                return list;
+            }
+
+            // =================================================================
+            // 4. МОДЕЛЬ МАШИНЫ С ДУГОВОЙ ФИЗИКОЙ ДРИФТА
+            // =================================================================
+            function CarEntity(cfg) {
+                this.isPlayer = Boolean(cfg.isPlayer);
+                this.bodyColor = cfg.bodyColor;
+                this.stripeColor = cfg.stripeColor;
+                this.x = cfg.x;
+                this.y = cfg.y;
+                this.angle = cfg.angle;
+
+                var v0 = cfg.initialSpeed || 0;
+                this.vx = Math.cos(this.angle) * v0;
+                this.vy = Math.sin(this.angle) * v0;
+                this.angVel = 0;
+
+                this.maxSpeed = cfg.maxSpeed;
+                this.accel = cfg.accel;
+                this.turnRate = cfg.turnRate;
+                this.lateralGrip = cfg.lateralGrip;
+                this.driftThreshold = cfg.driftThreshold;
+                this.driftAllowBrake = Boolean(cfg.driftAllowBrake);
+                this.botSpeedFactor = cfg.botSpeedFactor || 1;
+                this.botTurnFactor = cfg.botTurnFactor || 1;
+                this.laneOffset = cfg.laneOffset || 0;
+
+                this.holdTime = 0;
+                this.slipDeg = 0;
+                this.isDrifting = false;
+                this.isBraking = false;
+
+                this.trackIdx = cfg.startIdx || 0;
+                this.lap = 1;
+                this.totalProgress = this.trackIdx;
+                this.finished = false;
+            }
+
+            CarEntity.prototype.update = function (dt, ctxWorld) {
+                var spline = ctxWorld.spline;
+                var halfW = ctxWorld.roadWidth * 0.5;
+                var near = findNearestSplinePt(spline, this.x, this.y);
+                var offRoad = near.dist > halfW + 10;
+
+                var steer = 0;
+                var brake = false;
+
+                if (this.isPlayer && ctxWorld.raceActive) {
+                    if (ctxWorld.controls.left && !ctxWorld.controls.right) steer = -1;
+                    else if (ctxWorld.controls.right && !ctxWorld.controls.left) steer = 1;
+                    brake = Boolean(ctxWorld.controls.brake);
+                } else {
+                    var lookAhead = ctxWorld.mode.key === 'hard' ? 14 : (ctxWorld.mode.key === 'medium' ? 16 : 18);
+                    var target = spline[(near.index + lookAhead) % spline.length];
+                    var curveScale = Math.abs(near.pt.curve) > 0.14 ? 0.35 : 1.0;
+                    var tx = target.x + target.nx * (this.laneOffset * curveScale);
+                    var ty = target.y + target.ny * (this.laneOffset * curveScale);
+                    var desired = Math.atan2(ty - this.y, tx - this.x);
+                    var diff = desired - this.angle;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+
+                    steer = Math.max(-1, Math.min(1, diff * (ctxWorld.mode.key === 'hard' ? 2.5 : 2.1)));
+                    brake = ctxWorld.mode.key === 'hard' && Math.abs(diff) > 0.78 && Math.hypot(this.vx, this.vy) > 390;
+                }
+
+                this.isBraking = brake;
+
+                if (Math.abs(steer) > 0.25) {
+                    this.holdTime += dt;
+                } else {
+                    this.holdTime = Math.max(0, this.holdTime - dt * 2.6);
+                }
+
+                var spd = Math.hypot(this.vx, this.vy);
+                var canDrift = ctxWorld.mode.key !== 'easy';
+                var wantsDrift = canDrift && (
+                    this.holdTime >= this.driftThreshold ||
+                    (this.driftAllowBrake && brake && Math.abs(steer) > 0.1)
+                );
+
+                var speedFactor = Math.min(1, Math.max(0.35, spd / 150));
+                var driftTurn = wantsDrift ? (ctxWorld.mode.key === 'hard' ? 1.38 : 1.18) : 1.0;
+                var aiTurn = this.isPlayer ? 1.0 : this.botTurnFactor;
+                var targetAngVel = steer * this.turnRate * driftTurn * speedFactor * aiTurn;
+                this.angVel += (targetAngVel - this.angVel) * Math.min(1, dt * 14);
+                this.angle += this.angVel * dt;
+
+                var cosA = Math.cos(this.angle);
+                var sinA = Math.sin(this.angle);
+                var fwd = this.vx * cosA + this.vy * sinA;
+                var lat = -this.vx * sinA + this.vy * cosA;
+
+                var offMult = offRoad ? 0.82 : 1.0;
+                var aiSpd = this.isPlayer ? 1.0 : this.botSpeedFactor;
+
+                if (brake && fwd > 40) {
+                    fwd -= 980 * dt;
+                } else {
+                    fwd += this.accel * offMult * aiSpd * dt;
+                }
+
+                if (wantsDrift && Math.abs(fwd) > 120) {
+                    var arcPush = steer * (ctxWorld.mode.key === 'hard' ? 140 : 84) * dt;
+                    lat -= arcPush;
+                    var dGrip = ctxWorld.mode.key === 'hard' ? 1.55 : 2.95;
+                    lat *= Math.exp(-dGrip * dt);
+                    var maxLat = Math.abs(fwd) * (ctxWorld.mode.key === 'hard' ? 0.64 : 0.40);
+                    if (Math.abs(lat) > maxLat) lat = Math.sign(lat) * maxLat;
+                } else {
+                    var grip = offRoad ? 5.2 : this.lateralGrip;
+                    lat *= Math.exp(-grip * dt);
+                }
+
+                var topSpd = this.maxSpeed * (offRoad ? 0.84 : 1.0) * (this.isPlayer ? 1.0 : this.botSpeedFactor);
+                if (fwd > topSpd) fwd = topSpd;
+                else if (fwd < -140) fwd = -140;
+
+                this.vx = cosA * fwd - sinA * lat;
+                this.vy = sinA * fwd + cosA * lat;
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                if (near.dist > halfW + 145) {
+                    var bx = near.pt.x - this.x;
+                    var by = near.pt.y - this.y;
+                    var bLen = Math.hypot(bx, by) || 1;
+                    this.vx += (bx / bLen) * 520 * dt;
+                    this.vy += (by / bLen) * 520 * dt;
+                }
+
+                var nowSpd = Math.hypot(this.vx, this.vy);
+                this.slipDeg = nowSpd > 90
+                    ? (Math.atan2(Math.abs(lat), Math.max(50, Math.abs(fwd))) * 180) / Math.PI
+                    : 0;
+
+                this.isDrifting = canDrift && nowSpd > 130 && (
+                    this.slipDeg >= (ctxWorld.mode.key === 'hard' ? 11 : 14) ||
+                    (wantsDrift && Math.abs(steer) > 0.15 && this.slipDeg >= 8)
+                );
+
+                var rearX = this.x - cosA * 18;
+                var rearY = this.y - sinA * 18;
+                var lx = rearX - sinA * 11;
+                var ly = rearY + cosA * 11;
+                var rx = rearX + sinA * 11;
+                var ry = rearY - cosA * 11;
+
+                if (nowSpd > 85) {
+                    ctxWorld.addSkid(lx, ly, this.angle, this.isDrifting, ctxWorld.theme);
+                    ctxWorld.addSkid(rx, ry, this.angle, this.isDrifting, ctxWorld.theme);
+                }
+
+                if (this.isDrifting || (offRoad && nowSpd > 110) || (brake && nowSpd > 140)) {
+                    var inten = Math.min(2.2, (this.slipDeg / 18) + (offRoad ? 0.6 : 0.25));
+                    var outSide = lat >= 0 ? -1 : 1;
+                    ctxWorld.spawnSpray(lx, ly, this.vx, this.vy, inten, ctxWorld.theme, ctxWorld.mode.key === 'hard', outSide);
+                    ctxWorld.spawnSpray(rx, ry, this.vx, this.vy, inten, ctxWorld.theme, ctxWorld.mode.key === 'hard', outSide);
+                }
+
+                if (this.isPlayer && ctxWorld.raceActive && !this.finished) {
+                    if (this.isDrifting) {
+                        this.comboTime += dt;
+                        this.combo = Math.min(6, 1 + Math.floor(this.comboTime / 1.1));
+                        var pts = Math.round(
+                            (nowSpd * 0.16) *
+                            (0.7 + Math.min(1.5, this.slipDeg / 20)) *
+                            this.combo *
+                            ctxWorld.mode.driftScoreMult *
+                            dt
+                        );
+                        this.driftBuffer += Math.max(1, pts);
+                    } else if (this.driftBuffer > 0) {
+                        this.driftScore += this.driftBuffer;
+                        this.driftBuffer = 0;
+                        this.combo = 1;
+                        this.comboTime = 0;
+                    }
+                }
+
+                this._advanceLap(near.index, spline.length, ctxWorld);
+            };
+
+            CarEntity.prototype._advanceLap = function (newIdx, totalPts, ctxWorld) {
+                var diff = (newIdx - this.trackIdx + totalPts) % totalPts;
+                if (diff > 0 && diff < totalPts * 0.25) {
+                    if (this.trackIdx > totalPts * 0.8 && newIdx < totalPts * 0.2) {
+                        this.lap += 1;
+                        if (this.isPlayer && ctxWorld.raceActive && !this.finished) {
+                            if (this.lap > ctxWorld.totalLaps) {
+                                this.finished = true;
+                                ctxWorld.onFinish();
+                            } else {
+                                ctxWorld.onLap(this.lap, ctxWorld.totalLaps);
+                            }
+                        } else if (!this.isPlayer && this.lap > ctxWorld.totalLaps && !this.finished) {
+                            this.finished = true;
+                        }
+                    }
+                    this.trackIdx = newIdx;
+                }
+                this.totalProgress = (this.lap - 1) * totalPts + this.trackIdx;
+            };
+
+            CarEntity.prototype.draw = function (g2d) {
+                g2d.save();
+                g2d.translate(this.x, this.y);
+                g2d.rotate(this.angle);
+
+                g2d.fillStyle = 'rgba(0, 0, 0, 0.36)';
+                g2d.beginPath();
+                g2d.roundRect(-24, -12, 48, 26, 7);
+                g2d.fill();
+
+                g2d.fillStyle = '#0f172a';
+                var wheels = [[-15, -14], [-15, 10], [11, -14], [11, 10]];
+                for (var i = 0; i < wheels.length; i++) {
+                    g2d.fillRect(wheels[i][0], wheels[i][1], 8, 4);
+                }
+
+                g2d.fillStyle = this.bodyColor;
+                g2d.beginPath();
+                g2d.roundRect(-23, -12, 46, 24, 7);
+                g2d.fill();
+
+                g2d.fillStyle = this.stripeColor;
+                g2d.fillRect(-19, -3.5, 38, 7);
+
+                g2d.fillStyle = '#09101f';
+                g2d.beginPath();
+                g2d.roundRect(-5, -9, 13, 18, 3);
+                g2d.fill();
+
+                g2d.fillStyle = '#fef08a';
+                g2d.fillRect(20, -9, 3, 5);
+                g2d.fillRect(20, 4, 3, 5);
+
+                g2d.fillStyle = (this.isDrifting || this.isBraking) ? '#ff4d6d' : '#dc2626';
+                g2d.fillRect(-23, -9, 2.5, 5);
+                g2d.fillRect(-23, 4, 2.5, 5);
+
+                g2d.restore();
+
+                if (this.isPlayer) {
+                    g2d.save();
+                    g2d.translate(this.x, this.y - 24);
+                    g2d.fillStyle = '#ffd166';
+                    g2d.beginPath();
+                    g2d.moveTo(0, 6);
+                    g2d.lineTo(-6, -4);
+                    g2d.lineTo(6, -4);
+                    g2d.closePath();
+                    g2d.fill();
+                    g2d.restore();
+                }
+            };
+
+            // =================================================================
+            // 5. СОСТОЯНИЕ ИГРЫ, ОТРИСОВКА И УПРАВЛЕНИЕ
+            // =================================================================
+            var canvas = document.getElementById('game-canvas');
+            var g2d = canvas.getContext('2d');
+            var viewW = window.innerWidth || 390;
+            var viewH = window.innerHeight || 844;
+
+            function resizeCanvas() {
+                try {
+                    viewW = Math.max(320, window.innerWidth || document.documentElement.clientWidth || 390);
+                    viewH = Math.max(320, window.innerHeight || document.documentElement.clientHeight || 844);
+                    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+                    canvas.width = Math.floor(viewW * dpr);
+                    canvas.height = Math.floor(viewH * dpr);
+                    g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+                } catch (_) {}
+            }
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            var activeTheme = 'newyear';
+            var activeMode = MODES.easy;
+            var activeTrack = TRACKS.easy;
+            var activeSpline = buildSpline(activeTrack.points, 26);
+            var activeScenery = buildScenery(activeSpline, activeTrack.roadWidth * 0.5);
+
+            var phase = 'MENU';
+            var raceElapsed = 0;
+            var returnTimer = null;
+            var cars = [];
+            var player = null;
+            var spray = [];
+            var skids = [];
+            var snow = [];
+            var cam = { x: 0, y: 0, ready: false };
+            var controls = { left: false, right: false, brake: false };
+
+            for (var s = 0; s < 68; s++) {
+                snow.push({
+                    x: Math.random() * 1400,
+                    y: Math.random() * 1000,
+                    vx: -14 + Math.random() * 28,
+                    vy: 38 + Math.random() * 56,
+                    r: 1.5 + Math.random() * 2.5,
+                    alpha: 0.35 + Math.random() * 0.5
+                });
+            }
+
+            var audio = new RacingAudioEngine(function (meta) {
+                var tEl = document.getElementById('song-status-title');
+                var sEl = document.getElementById('song-status-sub');
+                var resetBtn = document.getElementById('reset-presets-btn');
+                var ilBtn = document.getElementById('preset-internet-love');
+                var soBtn = document.getElementById('preset-sold-out');
+
+                if (tEl) tEl.textContent = meta.title;
+                if (sEl) sEl.textContent = meta.sub;
+                if (resetBtn) resetBtn.hidden = !meta.hasCustom;
+                if (ilBtn) ilBtn.classList.toggle('active', !meta.hasCustom && meta.preset === 'internet_love');
+                if (soBtn) soBtn.classList.toggle('active', !meta.hasCustom && meta.preset === 'sold_out');
+            });
+
+            function spawnSpray(x, y, vx, vy, intensity, themeKey, isHard, side) {
+                var n = Math.min(8, Math.max(2, Math.round(intensity * (isHard ? 3.5 : 2.5))));
+                var isNY = themeKey === 'newyear';
+                var baseAng = Math.atan2(vy, vx);
+                for (var i = 0; i < n; i++) {
+                    if (spray.length > 750) spray.shift();
+                    var ang = baseAng + Math.PI + (side || 1) * (0.45 + Math.random() * 0.75);
+                    var spd = (55 + Math.random() * 130) * Math.min(1.8, intensity);
+                    spray.push({
+                        x: x + (Math.random() - 0.5) * 6,
+                        y: y + (Math.random() - 0.5) * 6,
+                        vx: Math.cos(ang) * spd,
+                        vy: Math.sin(ang) * spd,
+                        r: isNY ? (3.5 + Math.random() * 5.0) : (4.5 + Math.random() * 5.8),
+                        life: 1.0,
+                        decay: isNY ? (1.35 + Math.random() * 0.75) : (1.15 + Math.random() * 0.65),
+                        color: isNY
+                            ? (Math.random() > 0.22 ? '#ffffff' : '#bae6fd')
+                            : (Math.random() > 0.35 ? '#cbd5e1' : '#94a3b8')
+                    });
+                }
+            }
+
+            function addSkid(x, y, angle, drifting, themeKey) {
+                if (skids.length > 900) skids.shift();
+                var isNY = themeKey === 'newyear';
+                skids.push({
+                    x: x,
+                    y: y,
+                    angle: angle,
+                    w: drifting ? 6.5 : 4.0,
+                    color: isNY
+                        ? (drifting ? 'rgba(15, 23, 42, 0.42)' : 'rgba(226, 232, 240, 0.28)')
+                        : (drifting ? 'rgba(15, 23, 42, 0.55)' : 'rgba(30, 41, 59, 0.24)')
+                });
+            }
+
+            function showBanner(msg, ms) {
+                var el = document.getElementById('race-banner');
+                if (!el) return;
+                el.textContent = msg;
+                el.classList.add('show');
+                window.clearTimeout(showBanner._timer);
+                showBanner._timer = window.setTimeout(function () {
+                    el.classList.remove('show');
+                }, ms || 1500);
+            }
+
+            function rebuildGrid(liveSpeed) {
+                spray = [];
+                skids = [];
+                cars = [];
+
+                var totalPts = activeSpline.length;
+                var totalCars = 6;
+                var startRank = activeMode.startRank || 1;
+                var playerSlot = totalCars - startRank;
+                var vInit = liveSpeed || 0;
+
+                for (var slot = 0; slot < totalCars; slot++) {
+                    var offset = (slot - 4) * 5;
+                    var idx = (((totalPts - 2 + offset) % totalPts) + totalPts) % totalPts;
+                    var pt = activeSpline[idx];
+                    var lane = ((slot % 3) - 1) * 34;
+                    var px = pt.x + pt.nx * lane;
+                    var py = pt.y + pt.ny * lane;
+                    var heading = Math.atan2(pt.ty, pt.tx);
+
+                    if (slot === playerSlot) {
+                        player = new CarEntity({
+                            isPlayer: true,
+                            bodyColor: '#ffd166',
+                            stripeColor: '#ffffff',
+                            x: px,
+                            y: py,
+                            angle: heading,
+                            initialSpeed: vInit,
+                            maxSpeed: activeMode.maxSpeed,
+                            accel: activeMode.accel,
+                            turnRate: activeMode.turnRate,
+                            lateralGrip: activeMode.lateralGrip,
+                            driftThreshold: activeMode.driftThreshold,
+                            driftAllowBrake: activeMode.driftAllowBrake,
+                            laneOffset: lane,
+                            startIdx: idx
+                        });
+                        player.driftScore = 0;
+                        player.driftBuffer = 0;
+                        player.combo = 1;
+                        player.comboTime = 0;
+                        cars.push(player);
+                    } else {
+                        var bIdx = slot < playerSlot ? slot : slot - 1;
+                        var bSkin = BOT_THEMES[bIdx % BOT_THEMES.length];
+                        cars.push(new CarEntity({
+                            isPlayer: false,
+                            bodyColor: bSkin.body,
+                            stripeColor: bSkin.stripe,
+                            x: px,
+                            y: py,
+                            angle: heading,
+                            initialSpeed: vInit * bSkin.pace,
+                            maxSpeed: activeMode.maxSpeed * 0.96,
+                            accel: activeMode.accel * 0.94,
+                            turnRate: activeMode.turnRate * 0.94,
+                            lateralGrip: activeMode.lateralGrip,
+                            driftThreshold: activeMode.driftThreshold,
+                            driftAllowBrake: activeMode.driftAllowBrake,
+                            botSpeedFactor: activeMode.botSpeedFactor * bSkin.pace,
+                            botTurnFactor: activeMode.botTurnFactor,
+                            laneOffset: lane,
+                            startIdx: idx
+                        }));
+                    }
+                }
+
+                if (player) {
+                    cam.x = player.x;
+                    cam.y = player.y;
+                    cam.ready = true;
+                }
+            }
+
+            function refreshMenuUI() {
+                var nyBtn = document.getElementById('tab-theme-newyear');
+                var normBtn = document.getElementById('tab-theme-normal');
+                var isNY = activeTheme === 'newyear';
+                if (nyBtn) {
+                    nyBtn.classList.toggle('active', isNY);
+                    nyBtn.setAttribute('aria-pressed', isNY ? 'true' : 'false');
+                }
+                if (normBtn) {
+                    normBtn.classList.toggle('active', !isNY);
+                    normBtn.setAttribute('aria-pressed', !isNY ? 'true' : 'false');
+                }
+
+                var keys = ['easy', 'medium', 'hard'];
+                for (var i = 0; i < keys.length; i++) {
+                    var k = keys[i];
+                    var mBtn = document.getElementById('tab-mode-' + k);
+                    if (mBtn) {
+                        var sel = activeMode.key === k;
+                        mBtn.classList.toggle('active', sel);
+                        mBtn.setAttribute('aria-pressed', sel ? 'true' : 'false');
+                    }
+                }
+
+                var prevEl = document.getElementById('menu-live-preview');
+                if (prevEl) {
+                    prevEl.textContent =
+                        activeTrack.name + ' • Старт ' + activeMode.startRank + '/6 • ' +
+                        (isNY ? 'Новогодняя' : 'Обычная');
+                }
+            }
+
+            function applyTheme(themeKey) {
+                activeTheme = themeKey === 'normal' ? 'normal' : 'newyear';
+                audio.setTheme(activeTheme);
+                refreshMenuUI();
+            }
+
+            function applyMode(modeKey) {
+                var m = MODES[modeKey] || MODES.easy;
+                activeMode = m;
+                activeTrack = TRACKS[m.trackKey] || TRACKS.easy;
+                activeSpline = buildSpline(activeTrack.points, m.key === 'hard' ? 28 : 26);
+                activeScenery = buildScenery(activeSpline, activeTrack.roadWidth * 0.5);
+                refreshMenuUI();
+                if (phase === 'MENU') {
+                    rebuildGrid(activeMode.maxSpeed * 0.66);
+                }
+            }
+
+            function returnToMenu() {
+                window.clearTimeout(returnTimer);
+                phase = 'MENU';
+                raceElapsed = 0;
+                controls.left = false;
+                controls.right = false;
+                controls.brake = false;
+                audio.setInRace(false);
+
+                document.getElementById('top-hud').classList.remove('visible');
+                document.getElementById('touch-controls').classList.remove('visible');
+                document.getElementById('quit-modal').classList.remove('open');
+                document.getElementById('finish-modal').classList.remove('open');
+                document.getElementById('start-menu').classList.remove('hidden');
+
+                rebuildGrid(activeMode.maxSpeed * 0.66);
+            }
+
+            function startRace() {
+                audio.unlock();
+                audio.playStartSignal();
+                audio.setInRace(true);
+
+                window.clearTimeout(returnTimer);
+                phase = 'RACING';
+                raceElapsed = 0;
+                controls.left = false;
+                controls.right = false;
+                controls.brake = false;
+
+                rebuildGrid(0);
+
+                document.getElementById('start-menu').classList.add('hidden');
+                document.getElementById('quit-modal').classList.remove('open');
+                document.getElementById('finish-modal').classList.remove('open');
+                document.getElementById('top-hud').classList.add('visible');
+                document.getElementById('touch-controls').classList.add('visible');
+
+                showBanner(activeTrack.name + ' • Старт ' + activeMode.startRank + '/6', 1600);
+            }
+
+            function onRaceFinish() {
+                if (phase === 'FINISHED') return;
+                phase = 'FINISHED';
+                audio.setInRace(false);
+
+                var sorted = cars.slice().sort(function (a, b) {
+                    return b.totalProgress - a.totalProgress;
+                });
+                var place = 1;
+                for (var i = 0; i < sorted.length; i++) {
+                    if (sorted[i].isPlayer) {
+                        place = i + 1;
+                        break;
+                    }
+                }
+                var driftPts = player ? (player.driftScore + player.driftBuffer) : 0;
+                var mins = Math.floor(raceElapsed / 60);
+                var secs = (raceElapsed % 60).toFixed(1);
+                var clock = (mins < 10 ? '0' + mins : mins) + ':' + (Number(secs) < 10 ? '0' + secs : secs);
+
+                document.getElementById('finish-title').textContent =
+                    place === 1 ? 'Победа! 1 место!' : 'Финиш! ' + place + ' место';
+                document.getElementById('finish-summary').textContent =
+                    'Место: ' + place + '/6 • Время: ' + clock + ' • Дрифт: ' + driftPts;
+                document.getElementById('finish-modal').classList.add('open');
+
+                returnTimer = window.setTimeout(function () {
+                    returnToMenu();
+                }, 2500);
+            }
+
+            function syncHud() {
+                if (phase !== 'RACING' || !player) return;
+                var sorted = cars.slice().sort(function (a, b) {
+                    return b.totalProgress - a.totalProgress;
+                });
+                var pos = 1;
+                for (var i = 0; i < sorted.length; i++) {
+                    if (sorted[i].isPlayer) {
+                        pos = i + 1;
+                        break;
+                    }
+                }
+                var lapShown = Math.min(activeTrack.laps, player.lap);
+                var driftShown = player.driftScore + player.driftBuffer;
+                var kmh = Math.round(Math.hypot(player.vx, player.vy) * 0.28);
+                var mins = Math.floor(raceElapsed / 60);
+                var secs = (raceElapsed % 60).toFixed(1);
+
+                document.getElementById('hud-pos').textContent = pos + '/6';
+                document.getElementById('hud-lap').textContent = lapShown + '/' + activeTrack.laps;
+                document.getElementById('hud-time').textContent =
+                    (mins < 10 ? '0' + mins : mins) + ':' + (Number(secs) < 10 ? '0' + secs : secs);
+                document.getElementById('hud-drift').textContent =
+                    player.isDrifting && player.combo > 1 ? driftShown + ' (x' + player.combo + ')' : String(driftShown);
+                document.getElementById('hud-speed').textContent = String(kmh);
+            }
+
+            function drawProp(item, isNY) {
+                g2d.save();
+                g2d.translate(item.x, item.y);
+                g2d.scale(item.scale, item.scale);
+
+                if (item.kind === 0) {
+                    g2d.fillStyle = 'rgba(0,0,0,0.24)';
+                    g2d.beginPath();
+                    g2d.arc(4, 6, 19, 0, Math.PI * 2);
+                    g2d.fill();
+
+                    g2d.fillStyle = isNY ? '#15803d' : '#166534';
+                    g2d.beginPath();
+                    g2d.arc(0, 0, 19, 0, Math.PI * 2);
+                    g2d.fill();
+
+                    g2d.fillStyle = isNY ? '#22c55e' : '#15803d';
+                    g2d.beginPath();
+                    g2d.arc(-2, -2, 12, 0, Math.PI * 2);
+                    g2d.fill();
+
+                    if (isNY) {
+                        var cols = ['#ff4d6d', '#ffd166', '#56cfe1', '#fb923c'];
+                        for (var b = 0; b < 6; b++) {
+                            var a = (b / 6) * Math.PI * 2 + item.phase;
+                            g2d.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() * 0.006 + b + item.phase);
+                            g2d.fillStyle = cols[b % cols.length];
+                            g2d.beginPath();
+                            g2d.arc(Math.cos(a) * 11, Math.sin(a) * 11, 3, 0, Math.PI * 2);
+                            g2d.fill();
+                        }
+                        g2d.globalAlpha = 1;
+                    }
+                } else if (item.kind === 1 && isNY) {
+                    g2d.fillStyle = 'rgba(0,0,0,0.22)';
+                    g2d.beginPath();
+                    g2d.arc(3, 4, 12, 0, Math.PI * 2);
+                    g2d.fill();
+
+                    g2d.fillStyle = '#f8fafc';
+                    g2d.beginPath();
+                    g2d.arc(0, 0, 11.5, 0, Math.PI * 2);
+                    g2d.fill();
+
+                    g2d.fillStyle = '#f97316';
+                    g2d.fillRect(0, -4, 6.5, 2.5);
+                } else {
+                    g2d.fillStyle = 'rgba(0,0,0,0.24)';
+                    g2d.fillRect(-8, -6, 20, 18);
+
+                    g2d.fillStyle = isNY ? item.boxColor : '#f97316';
+                    g2d.fillRect(-9, -9, 18, 18);
+
+                    g2d.fillStyle = isNY ? '#ffd166' : '#f8fafc';
+                    g2d.fillRect(-2, -9, 4, 18);
+                    g2d.fillRect(-9, -2, 18, 4);
+                }
+
+                g2d.restore();
+            }
+
+            function renderFrame() {
+                var isNY = activeTheme === 'newyear';
+                g2d.fillStyle = isNY ? '#dcebf7' : '#141e30';
+                g2d.fillRect(0, 0, viewW, viewH);
+
+                g2d.save();
+                var cx = cam.ready ? cam.x : 0;
+                var cy = cam.ready ? cam.y : 0;
+                g2d.translate(viewW * 0.5 - cx, viewH * 0.5 - cy);
+
+                g2d.strokeStyle = isNY ? 'rgba(148, 184, 214, 0.28)' : 'rgba(86, 207, 225, 0.06)';
+                g2d.lineWidth = 2;
+                var gridStep = 220;
+                var gx0 = Math.floor((cx - viewW * 0.7) / gridStep) * gridStep;
+                var gx1 = cx + viewW * 0.7;
+                var gy0 = Math.floor((cy - viewH * 0.7) / gridStep) * gridStep;
+                var gy1 = cy + viewH * 0.7;
+
+                for (var gx = gx0; gx <= gx1; gx += gridStep) {
+                    g2d.beginPath();
+                    g2d.moveTo(gx, gy0);
+                    g2d.lineTo(gx, gy1);
+                    g2d.stroke();
+                }
+                for (var gy = gy0; gy <= gy1; gy += gridStep) {
+                    g2d.beginPath();
+                    g2d.moveTo(gx0, gy);
+                    g2d.lineTo(gx1, gy);
+                    g2d.stroke();
+                }
+
+                g2d.beginPath();
+                for (var i = 0; i < activeSpline.length; i++) {
+                    var pt = activeSpline[i];
+                    if (i === 0) g2d.moveTo(pt.x, pt.y);
+                    else g2d.lineTo(pt.x, pt.y);
+                }
+                g2d.closePath();
+                g2d.lineJoin = 'round';
+                g2d.lineCap = 'round';
+
+                g2d.strokeStyle = isNY ? '#94a3b8' : '#24344d';
+                g2d.lineWidth = activeTrack.roadWidth + 28;
+                g2d.stroke();
+
+                g2d.strokeStyle = '#ff4d6d';
+                g2d.lineWidth = activeTrack.roadWidth + 12;
+                g2d.stroke();
+
+                g2d.save();
+                g2d.setLineDash([28, 28]);
+                g2d.strokeStyle = '#ffffff';
+                g2d.lineWidth = activeTrack.roadWidth + 12;
+                g2d.stroke();
+                g2d.restore();
+
+                g2d.strokeStyle = isNY ? '#1e293b' : '#0f172a';
+                g2d.lineWidth = activeTrack.roadWidth;
+                g2d.stroke();
+
+                g2d.save();
+                g2d.setLineDash([24, 34]);
+                g2d.strokeStyle = isNY ? 'rgba(186, 230, 253, 0.34)' : 'rgba(255, 209, 102, 0.36)';
+                g2d.lineWidth = 3.5;
+                g2d.stroke();
+                g2d.restore();
+
+                var st = activeSpline[0];
+                if (st) {
+                    g2d.save();
+                    g2d.translate(st.x, st.y);
+                    g2d.rotate(Math.atan2(st.ty, st.tx));
+                    var sq = activeTrack.roadWidth / 12;
+                    for (var r = 0; r < 2; r++) {
+                        for (var c = 0; c < 12; c++) {
+                            g2d.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#ff4d6d';
+                            g2d.fillRect(-sq + r * sq, -activeTrack.roadWidth * 0.5 + c * sq, sq, sq);
+                        }
+                    }
+                    g2d.restore();
+                }
+
+                for (var k = 0; k < skids.length; k++) {
+                    var sk = skids[k];
+                    g2d.save();
+                    g2d.translate(sk.x, sk.y);
+                    g2d.rotate(sk.angle);
+                    g2d.fillStyle = sk.color;
+                    g2d.fillRect(-5, -sk.w * 0.5, 10, sk.w);
+                    g2d.restore();
+                }
+
+                for (var d = 0; d < activeScenery.length; d++) {
+                    var sc = activeScenery[d];
+                    if (Math.abs(sc.x - cx) < viewW * 0.7 && Math.abs(sc.y - cy) < viewH * 0.7) {
+                        drawProp(sc, isNY);
+                    }
+                }
+
+                for (var m = 0; m < cars.length; m++) {
+                    cars[m].draw(g2d);
+                }
+
+                for (var pIdx = 0; pIdx < spray.length; pIdx++) {
+                    var sp = spray[pIdx];
+                    g2d.save();
+                    g2d.globalAlpha = Math.max(0, Math.min(1, sp.life));
+                    g2d.fillStyle = sp.color;
+                    g2d.beginPath();
+                    g2d.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+                    g2d.fill();
+                    g2d.restore();
+                }
+
+                g2d.restore();
+
+                if (isNY) {
+                    for (var f = 0; f < snow.length; f++) {
+                        var fl = snow[f];
+                        g2d.save();
+                        g2d.globalAlpha = fl.alpha;
+                        g2d.fillStyle = '#ffffff';
+                        g2d.beginPath();
+                        g2d.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2);
+                        g2d.fill();
+                        g2d.restore();
+                    }
+                }
+            }
+
+            var lastFrameTime = performance.now();
+
+            function stepSimulation(dt) {
+                var racing = phase === 'RACING';
+                if (racing) {
+                    raceElapsed += dt;
+                }
+
+                var worldCtx = {
+                    spline: activeSpline,
+                    roadWidth: activeTrack.roadWidth,
+                    theme: activeTheme,
+                    mode: activeMode,
+                    raceActive: racing,
+                    totalLaps: activeTrack.laps,
+                    controls: controls,
+                    spawnSpray: spawnSpray,
+                    addSkid: addSkid,
+                    onLap: function (lapNum, totalL) {
+                        showBanner('Круг ' + lapNum + ' / ' + totalL, 1500);
+                    },
+                    onFinish: onRaceFinish
+                };
+
+                if (phase !== 'PAUSED' && phase !== 'FINISHED') {
+                    for (var i = 0; i < cars.length; i++) {
+                        cars[i].update(dt, worldCtx);
+                    }
+                }
+
+                if (player && phase !== 'PAUSED') {
+                    var alpha = 1 - Math.exp(-8.5 * dt);
+                    cam.x += (player.x - cam.x) * alpha;
+                    cam.y += (player.y - cam.y) * alpha;
+                }
+
+                if (phase !== 'PAUSED') {
+                    for (var j = spray.length - 1; j >= 0; j--) {
+                        var p = spray[j];
+                        p.x += p.vx * dt;
+                        p.y += p.vy * dt;
+                        p.vx *= Math.exp(-3.2 * dt);
+                        p.vy *= Math.exp(-3.2 * dt);
+                        p.r += 5.5 * dt;
+                        p.life -= p.decay * dt;
+                        if (p.life <= 0) spray.splice(j, 1);
+                    }
+
+                    if (activeTheme === 'newyear') {
+                        for (var n = 0; n < snow.length; n++) {
+                            var fl = snow[n];
+                            fl.x += fl.vx * dt;
+                            fl.y += fl.vy * dt;
+                            if (fl.y > viewH + 10) {
+                                fl.y = -10;
+                                fl.x = Math.random() * viewW;
+                            }
+                            if (fl.x < -10) fl.x = viewW + 10;
+                            if (fl.x > viewW + 10) fl.x = -10;
+                        }
+                    }
+                }
+
+                if (player && racing) {
+                    var ratio = Math.hypot(player.vx, player.vy) / Math.max(1, activeMode.maxSpeed);
+                    audio.updateEngineTelemetry(ratio, player.isDrifting, player.isBraking);
+                } else {
+                    audio.setInRace(false);
+                }
+
+                syncHud();
+            }
+
+            function loop(now) {
+                try {
+                    var rawDt = (now - lastFrameTime) / 1000;
+                    lastFrameTime = now;
+                    var dt = Math.min(0.05, Math.max(0.001, rawDt || 0.016));
+                    stepSimulation(dt);
+                    renderFrame();
+                } catch (err) {
+                    reportError(err);
+                }
+                window.requestAnimationFrame(loop);
+            }
+
+            function bindHoldButton(btnId, controlKey) {
+                var btn = document.getElementById(btnId);
+                if (!btn) return;
+                var activePointer = null;
+
+                var onDown = function (e) {
+                    e.preventDefault();
+                    audio.unlock();
+                    activePointer = e.pointerId !== undefined ? e.pointerId : 'ptr';
+                    controls[controlKey] = true;
+                    btn.classList.add('pressed');
+                    if (btn.setPointerCapture && e.pointerId !== undefined) {
+                        try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+                    }
+                };
+
+                var onUp = function (e) {
+                    if (e && e.pointerId !== undefined && activePointer !== null && e.pointerId !== activePointer) return;
+                    activePointer = null;
+                    controls[controlKey] = false;
+                    btn.classList.remove('pressed');
+                };
+
+                btn.addEventListener('pointerdown', onDown);
+                btn.addEventListener('pointerup', onUp);
+                btn.addEventListener('pointercancel', onUp);
+                btn.addEventListener('pointerleave', onUp);
+            }
+
+            function initEvents() {
+                bindHoldButton('ctrl-left', 'left');
+                bindHoldButton('ctrl-right', 'right');
+                bindHoldButton('ctrl-brake', 'brake');
+
+                var themeBtns = document.querySelectorAll('[data-theme]');
+                for (var t = 0; t < themeBtns.length; t++) {
+                    (function (btn) {
+                        btn.addEventListener('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            audio.unlock();
+                            applyTheme(btn.getAttribute('data-theme'));
+                        });
+                    })(themeBtns[t]);
+                }
+
+                var modeBtns = document.querySelectorAll('[data-mode]');
+                for (var m = 0; m < modeBtns.length; m++) {
+                    (function (btn) {
+                        btn.addEventListener('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            audio.unlock();
+                            applyMode(btn.getAttribute('data-mode'));
+                        });
+                    })(modeBtns[m]);
+                }
+
+                var presetBtns = document.querySelectorAll('[data-preset]');
+                for (var p = 0; p < presetBtns.length; p++) {
+                    (function (btn) {
+                        btn.addEventListener('click', function (e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            audio.unlock();
+                            audio.setPreset(btn.getAttribute('data-preset'));
+                        });
+                    })(presetBtns[p]);
+                }
+
+                var pickBtn = document.getElementById('pick-custom-song-btn');
+                var fileInput = document.getElementById('custom-song-input');
+                var resetBtn = document.getElementById('reset-presets-btn');
+
+                if (pickBtn && fileInput) {
+                    pickBtn.addEventListener('click', function (e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        audio.unlock();
+                        fileInput.click();
+                    });
+                    fileInput.addEventListener('change', function () {
+                        if (fileInput.files && fileInput.files[0]) {
+                            audio.loadCustomFile(fileInput.files[0]);
+                        }
+                    });
+                }
+
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', function (e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (fileInput) fileInput.value = '';
+                        audio.clearCustomFile();
+                    });
+                }
+
+                document.getElementById('start-race-btn').addEventListener('click', function () {
+                    startRace();
+                });
+
+                var toggleAudio = function (e) {
+                    if (e) e.stopPropagation();
+                    audio.unlock();
+                    var next = !audio.enabled;
+                    audio.setEnabled(next);
+                    var label = next ? 'ЗВУК: ВКЛ' : 'ЗВУК: ВЫКЛ';
+                    document.getElementById('hud-song-btn').textContent = label;
+                    document.getElementById('menu-song-btn').textContent = label;
+                };
+
+                document.getElementById('hud-song-btn').addEventListener('click', toggleAudio);
+                document.getElementById('menu-song-btn').addEventListener('click', toggleAudio);
+
+                document.getElementById('hud-menu-btn').addEventListener('click', function () {
+                    if (phase !== 'RACING') return;
+                    phase = 'PAUSED';
+                    controls.left = false;
+                    controls.right = false;
+                    controls.brake = false;
+                    audio.setInRace(false);
+                    document.getElementById('quit-modal').classList.add('open');
+                });
+
+                document.getElementById('confirm-quit-btn').addEventListener('click', function () {
+                    returnToMenu();
+                });
+
+                document.getElementById('cancel-quit-btn').addEventListener('click', function () {
+                    document.getElementById('quit-modal').classList.remove('open');
+                    phase = 'RACING';
+                    audio.unlock();
+                    audio.setInRace(true);
+                });
+
+                window.addEventListener('keydown', function (e) {
+                    audio.unlock();
+                    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') {
+                        controls.left = true;
+                        document.getElementById('ctrl-left').classList.add('pressed');
+                    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' || e.key === 'в' || e.key === 'В') {
+                        controls.right = true;
+                        document.getElementById('ctrl-right').classList.add('pressed');
+                    } else if (e.key === ' ' || e.key === 'Shift' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') {
+                        controls.brake = true;
+                        document.getElementById('ctrl-brake').classList.add('pressed');
+                    } else if ((e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') && phase === 'RACING') {
+                        startRace();
+                    }
+                });
+
+                window.addEventListener('keyup', function (e) {
+                    if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') {
+                        controls.left = false;
+                        document.getElementById('ctrl-left').classList.remove('pressed');
+                    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' || e.key === 'в' || e.key === 'В') {
+                        controls.right = false;
+                        document.getElementById('ctrl-right').classList.remove('pressed');
+                    } else if (e.key === ' ' || e.key === 'Shift' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') {
+                        controls.brake = false;
+                        document.getElementById('ctrl-brake').classList.remove('pressed');
+                    }
+                });
+
+                var onGesture = function () {
+                    audio.unlock();
+                };
+                document.addEventListener('pointerdown', onGesture, { passive: true });
+                document.addEventListener('touchstart', onGesture, { passive: true });
+                document.addEventListener('click', onGesture, { passive: true });
+            }
+
+            try {
+                applyTheme('newyear');
+                applyMode('easy');
+                initEvents();
+                audio._preparePresetAudio();
+                audio.restoreSavedTrack();
+                audio.notify();
+                lastFrameTime = performance.now();
+                window.requestAnimationFrame(loop);
+            } catch (err) {
+                reportError(err);
+            }
+        })();
+    </script>
+</body>
+</html>
